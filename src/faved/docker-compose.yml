@@ -1,0 +1,152 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Faved 2.10.1, the bookmark manager
+    # with customisable nested tags,
+    # packaged unmodified from the
+    # upstream author's Docker Hub image
+    # denho/faved:2.10.1, version-pinned
+    # for amd64 and arm64 (verified from
+    # the Docker Hub API), not latest.
+    # Licence: MIT (upstream LICENSE
+    # bundled verbatim as
+    # upstream-LICENSE.txt); Faved is a
+    # project of Denis Dvali (denho).
+    # PHP 8 and Apache with an embedded
+    # SQLite database in a single
+    # container; no external database
+    # or service is needed (verified
+    # live). The image Apache also
+    # listens on container port 443
+    # because its ssl module is enabled
+    # upstream; this package does not
+    # publish it and no certificate is
+    # configured.
+    image: denho/faved:2.10.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # One mount: the app data folder is
+    # the Faved storage folder in the
+    # container. It holds the SQLite
+    # database (data/faved.db, with
+    # your bookmarks, tags and the
+    # account password hash) and the
+    # cached preview images (data/img).
+    # Privacy: all of it stays in the
+    # app data folder on this NAS;
+    # back that folder up and keep it
+    # private. Deleting the folder
+    # deletes the database and the
+    # cached images. The wrapper below
+    # creates data/img and fixes the
+    # ownership to the www-data user
+    # on every start.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/var/www/html/storage
+    # Web UI only: <NAS>:18627/ (80
+    # inside the container). No other
+    # port is published.
+    # Authentication, verified live:
+    # there is NO default account or
+    # password. On first start open
+    # the page, click Create Database,
+    # and then immediately create your
+    # account with a username and a
+    # password you choose; only one
+    # account can be created and the
+    # password is stored as an
+    # Argon2id hash. Do NOT choose
+    # "Skip for now" and do not leave
+    # the setup unfinished: until an
+    # account exists, authentication
+    # is disabled and anyone who can
+    # reach the port can use and
+    # change the bookmark collection
+    # and create the account first.
+    # After the account is created,
+    # the pages and API require login
+    # (verified live). The connection
+    # is unencrypted HTTP, so use it
+    # only on a trusted LAN and never
+    # expose port 18627 to the
+    # internet.
+    ports:
+      - "18627:80"
+    # No credentials or secrets are
+    # written in this file; the
+    # account is created in the
+    # first-start setup above.
+    # Third-party API disclosure:
+    # when you add or refresh a
+    # bookmark, Faved fetches that
+    # bookmark's public http/https
+    # page from this NAS to read its
+    # title and description, and
+    # fetches its preview image and
+    # caches it in data/img; the
+    # upstream SSRF guard refuses
+    # non-public addresses (loopback,
+    # private LAN, link-local) for
+    # these fetches. The web UI also
+    # asks the server for version
+    # information, and the server
+    # then checks
+    # api.faved.dev for the latest
+    # Faved version at most once
+    # every 12 hours, sending only
+    # the installed version in its
+    # User-Agent. Nothing else is
+    # sent anywhere; there is no
+    # telemetry, and your bookmarks
+    # are not uploaded. The optional
+    # browser extension, bookmarklet
+    # and Apple Shortcut only talk
+    # to this server if you set them
+    # up yourself.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+    # user: "0:0" is DELIBERATE and
+    # required: the upstream image
+    # has no USER, Apache starts as
+    # root to bind container port 80
+    # and the wrapper fixes the data
+    # folder ownership; the Apache
+    # worker processes that serve
+    # requests and run PHP drop to
+    # the unprivileged www-data user
+    # (uid 33). Starting the
+    # container as 33:33 would break
+    # the ownership fix and the
+    # port 80 bind. No privileged
+    # mode, host networking or
+    # device access is needed.
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /var/www/html/storage/img
+        chown -R www-data:www-data /var/www/html/storage || true
+        exec docker-php-entrypoint apache2-foreground
+    # Healthcheck: the image ships
+    # curl (verified) and the front
+    # page answers HTTP 200 once
+    # Apache and PHP are up, without
+    # any external connection (the
+    # version check is only triggered
+    # by the browser UI, not by this
+    # probe).
+    healthcheck:
+      test: ["CMD", "curl", "--noproxy", "*", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18627
+    protocol: http
