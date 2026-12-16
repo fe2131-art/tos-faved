@@ -107,22 +107,29 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
-    # user: "0:0" is DELIBERATE and
-    # required: the upstream image
-    # has no USER, Apache starts as
-    # root to bind container port 80
-    # and the wrapper fixes the data
-    # folder ownership; the Apache
-    # worker processes that serve
-    # requests and run PHP drop to
-    # the unprivileged www-data user
-    # (uid 33). Starting the
-    # container as 33:33 would break
-    # the ownership fix and the
-    # port 80 bind. No privileged
-    # mode, host networking or
-    # device access is needed.
-    user: "0:0"
+      # Apache as uid 33 cannot write
+      # its pid/lock files under the
+      # root-owned /var/run/apache2,
+      # so they are redirected to /tmp
+      # (docker-php-entrypoint does
+      # not source envvars, so the
+      # compose environment is what
+      # takes effect).
+      - APACHE_PID_FILE=/tmp/apache2.pid
+      - APACHE_LOCK_DIR=/tmp
+    # Non-root (V1 rectification):
+    # the wrapper creates the image
+    # directory in the app data
+    # folder (which the installer
+    # gives to uid 33) and the
+    # Apache worker processes that
+    # serve requests and run PHP
+    # run as the unprivileged
+    # www-data user (uid 33), never
+    # as root. No privileged mode,
+    # host networking or device
+    # access is needed.
+    user: "33:33"
     entrypoint:
       - /bin/sh
       - -c
